@@ -172,9 +172,27 @@
     background: var(--key);
     box-shadow: 0 3px 0 var(--line);
     font-weight: 700;
-    font-size: min(calc(55vw / var(--cols)), calc(30vh / var(--rows)), 72px);
-    padding: 0;
+    font-size: var(--fs);
+    line-height: 1.1;
+    padding: 0.1em;
   }
+  .kb { --fs: min(calc(55vw / var(--cols)), calc(32vh / var(--rows)), 100px); }
+
+  /* Tryb grup */
+  body.mode-groups .phrases { display: none; }
+  .key.group { font-size: min(var(--fs), calc(16vw / var(--cols))); }
+  .key.group .sub {
+    display: block;
+    margin-top: 0.3em;
+    font-size: 0.42em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    opacity: 0.8;
+  }
+  .key.word { font-size: min(calc(var(--fs) * 0.6), calc(10vw / var(--cols))); background: #fde68a; border-color: #b45309; }
+  .key.word.yes { background: #86efac; border-color: #15803d; }
+  .key.word.no  { background: #fca5a5; border-color: #b91c1c; }
+  .key.back { background: #cbd5e1; font-size: min(calc(var(--fs) * 0.5), calc(9vw / var(--cols))); }
 
   /* ---------- Dolny pasek ---------- */
   .actions {
@@ -282,9 +300,11 @@
 <dialog id="settings">
   <h2>Ustawienia</h2>
   <div class="opt">
-    <span>Układ klawiatury</span>
-    <div class="seg" data-set="layout">
-      <button data-v="abc">ABC (alfabetycznie)</button>
+    <span>Układ klawiatury
+      <small>Grupy: najpierw wybór grupy, potem litery – mniej, większe przyciski.</small></span>
+    <div class="seg" data-set="mode">
+      <button data-v="groups">GRUPY</button>
+      <button data-v="abc">ABC (wszystkie)</button>
       <button data-v="qwerty">QWERTY</button>
     </div>
   </div>
@@ -319,7 +339,7 @@
 
 <script>
   // Przy każdym wydaniu zmień numer tutaj ORAZ w version.json
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
 
   const ABC = 'AĄBCĆDEĘFGHIJKLŁMNŃOÓPRSŚTUWYZŹŻ'.split('');
   const QWERTY = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM', 'ĄĆĘŁŃÓŚŹŻ'].map(r => r.split(''));
@@ -333,7 +353,15 @@
     { t: 'GORĄCO' },
     { t: 'ZMIEŃ POZYCJĘ' },
   ];
-  const DEFAULTS = { layout: 'abc', delay: 400, speakLetters: false, caregiver: false };
+  const GROUPS = [
+    { label: 'SZYBKIE', phrases: true, color: '#fde68a' },
+    { label: 'A – D', letters: 'AĄBCĆD',  color: '#bfdbfe' },
+    { label: 'E – I', letters: 'EĘFGHI',  color: '#bbf7d0' },
+    { label: 'J – Ń', letters: 'JKLŁMNŃ', color: '#fbcfe8' },
+    { label: 'O – Ś', letters: 'OÓPRSŚ',  color: '#fed7aa' },
+    { label: 'T – Ż', letters: 'TUWYZŹŻ', color: '#ddd6fe' },
+  ];
+  const DEFAULTS = { mode: 'groups', delay: 400, speakLetters: false, caregiver: false };
 
   const $ = id => document.getElementById(id);
   const out = $('out'), out2 = $('out2'), kb = $('kb'), dlg = $('settings');
@@ -343,23 +371,54 @@
   const undoStack = [];
 
   // ---------- Rysowanie ----------
-  function keyRows() {
-    if (S.layout === 'qwerty') return QWERTY;
-    const cols = innerWidth > innerHeight ? 8 : 6;
+  let openGroup = null; // null = widok grup, liczba = otwarta grupa
+
+  const isLandscape = () => innerWidth > innerHeight;
+
+  function chunk(arr, n) {
     const rows = [];
-    for (let i = 0; i < ABC.length; i += cols) rows.push(ABC.slice(i, i + cols));
+    for (let i = 0; i < arr.length; i += n) rows.push(arr.slice(i, i + n));
     return rows;
+  }
+
+  // Ile kolumn dla n dużych przycisków, żeby były jak największe
+  function gridCols(n) {
+    if (isLandscape()) return n <= 4 ? n : n <= 6 ? 3 : n <= 8 ? 4 : 3;
+    return n <= 2 ? 1 : n <= 8 ? 2 : 3;
+  }
+
+  const letterBtn = (k, color) =>
+    `<button class="key" data-act="key" data-k="${k}"${color ? ` style="background:${color}"` : ''}>${k}</button>`;
+
+  function keyRows() {
+    if (S.mode === 'qwerty') return QWERTY.map(r => r.map(k => letterBtn(k)));
+    if (S.mode === 'abc') return chunk(ABC.map(k => letterBtn(k)), isLandscape() ? 8 : 6);
+
+    if (openGroup === null) {
+      const btns = GROUPS.map((g, i) =>
+        `<button class="key group" data-act="group" data-g="${i}" style="background:${g.color}">${g.label}` +
+        (g.letters ? `<span class="sub">${g.letters.split('').join(' ')}</span>` : '') +
+        `</button>`);
+      return chunk(btns, gridCols(btns.length));
+    }
+
+    const g = GROUPS[openGroup];
+    const btns = g.phrases
+      ? PHRASES.map(p => `<button class="key word ${p.c || ''}" data-act="phrase" data-t="${p.t}">${p.t}</button>`)
+      : g.letters.split('').map(k => letterBtn(k, g.color));
+    btns.push('<button class="key back" data-act="back">◀ WRÓĆ</button>');
+    return chunk(btns, gridCols(btns.length));
   }
 
   function renderKeyboard() {
     const rows = keyRows();
     kb.style.setProperty('--cols', Math.max(...rows.map(r => r.length)));
     kb.style.setProperty('--rows', rows.length);
-    kb.innerHTML = rows.map(r =>
-      '<div class="row">' +
-      r.map(k => `<button class="key" data-act="key" data-k="${k}">${k}</button>`).join('') +
-      '</div>'
-    ).join('');
+    kb.innerHTML = rows.map(r => `<div class="row">${r.join('')}</div>`).join('');
+  }
+
+  function closeGroup() {
+    if (S.mode === 'groups' && openGroup !== null) { openGroup = null; renderKeyboard(); }
   }
 
   function renderPhrases() {
@@ -379,6 +438,8 @@
 
   function applySettings() {
     document.body.classList.toggle('show-caregiver', S.caregiver);
+    document.body.classList.toggle('mode-groups', S.mode === 'groups');
+    openGroup = null;
     dlg.querySelectorAll('.seg').forEach(seg => {
       seg.querySelectorAll('button').forEach(b =>
         b.classList.toggle('on', String(S[seg.dataset.set]) === b.dataset.v));
@@ -419,7 +480,10 @@
     key(el) {
       change(text + el.dataset.k);
       if (S.speakLetters) speak(el.dataset.k);
+      closeGroup();
     },
+    group(el) { openGroup = Number(el.dataset.g); renderKeyboard(); },
+    back() { closeGroup(); },
     space() { if (text) change(text + ' '); },
     undo() {
       if (undoStack.length) { text = undoStack.pop(); renderText(); }
@@ -427,7 +491,7 @@
     },
     clear() { if (text) change(''); },
     speak() { speak(text); },
-    phrase(el) { change(el.dataset.t); speak(el.dataset.t); },
+    phrase(el) { change(el.dataset.t); speak(el.dataset.t); closeGroup(); },
     settings() { dlg.showModal(); },
   };
 
