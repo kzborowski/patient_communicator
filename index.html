@@ -178,6 +178,27 @@
   }
   .kb { --fs: min(calc(55vw / var(--cols)), calc(32vh / var(--rows)), 100px); }
 
+  /* Tryb tarczy */
+  .kb.circle { position: relative; display: block; }
+  .kb.circle .key {
+    position: absolute;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.05;
+    padding: 0 0.3em;
+  }
+  .kb.circle .key.back { border-radius: 999px; }
+  .kb.circle .key.group .sub { margin-top: 0.25em; }
+  .kb .hub {
+    position: absolute;
+    border-radius: 50%;
+    background: #94a3b8;
+    opacity: 0.5;
+  }
+
   /* Tryb grup */
   body.mode-groups .phrases { display: none; }
   .key.group { font-size: min(var(--fs), calc(16vw / var(--cols))); }
@@ -301,8 +322,9 @@
   <h2>Ustawienia</h2>
   <div class="opt">
     <span>Układ klawiatury
-      <small>Grupy: najpierw wybór grupy, potem litery – mniej, większe przyciski.</small></span>
+      <small>Tarcza i grupy: najpierw wybór grupy, potem litery. Tarcza ułatwia wskazywanie kierunkiem wzroku.</small></span>
     <div class="seg" data-set="mode">
+      <button data-v="circle">TARCZA</button>
       <button data-v="groups">GRUPY</button>
       <button data-v="abc">ABC (wszystkie)</button>
       <button data-v="qwerty">QWERTY</button>
@@ -339,7 +361,7 @@
 
 <script>
   // Przy każdym wydaniu zmień numer tutaj ORAZ w version.json
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
 
   const ABC = 'AĄBCĆDEĘFGHIJKLŁMNŃOÓPRSŚTUWYZŹŻ'.split('');
   const QWERTY = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM', 'ĄĆĘŁŃÓŚŹŻ'].map(r => r.split(''));
@@ -361,12 +383,14 @@
     { label: 'O – Ś', letters: 'OÓPRSŚ',  color: '#fed7aa' },
     { label: 'T – Ż', letters: 'TUWYZŹŻ', color: '#ddd6fe' },
   ];
-  const DEFAULTS = { mode: 'groups', delay: 400, speakLetters: false, caregiver: false };
+  const DEFAULTS = { mode: 'circle', delay: 400, speakLetters: false, caregiver: false };
 
   const $ = id => document.getElementById(id);
   const out = $('out'), out2 = $('out2'), kb = $('kb'), dlg = $('settings');
 
   let S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('settings') || '{}') };
+  // v1.2: jednorazowe przełączenie na tarczę także u osób, które zmieniały już ustawienia
+  if (!S.circleIntroduced) { S.mode = 'circle'; S.circleIntroduced = true; localStorage.setItem('settings', JSON.stringify(S)); }
   let text = localStorage.getItem('text') || '';
   const undoStack = [];
 
@@ -410,7 +434,80 @@
     return chunk(btns, gridCols(btns.length));
   }
 
+  // ---------- Tarcza (układ w kółko) ----------
+  function circleItems() {
+    if (openGroup === null) {
+      return {
+        ring: GROUPS.map((g, i) => ({
+          cls: 'group', attrs: `data-act="group" data-g="${i}"`, color: g.color,
+          label: g.label, sub: g.letters ? g.letters.split('').join(' ') : '',
+        })),
+        center: null, // pusty środek = punkt spoczynku wzroku
+      };
+    }
+    const g = GROUPS[openGroup];
+    const ring = g.phrases
+      ? PHRASES.map(p => ({ cls: `word ${p.c || ''}`, attrs: `data-act="phrase" data-t="${p.t}"`, label: p.t }))
+      : g.letters.split('').map(k => ({ cls: 'letter', attrs: `data-act="key" data-k="${k}"`, color: g.color, label: k }));
+    return { ring, center: { cls: 'back', attrs: 'data-act="back"', label: '◀ WRÓĆ' } };
+  }
+
+  function renderCircle() {
+    const W = kb.clientWidth, H = kb.clientHeight;
+    if (!W || !H) return;
+    const { ring, center } = circleItems();
+    const n = ring.length, gap = 8, cx = W / 2, cy = H / 2;
+    const aspect = Math.min(Math.max(W / H, 1), 1.5); // w poziomie przyciski są szersze
+    const centerScale = center ? 0.7 : 0.3;
+
+    // Szukamy największego rozmiaru przycisków, przy którym nic na siebie nie nachodzi
+    let h, w, pos;
+    for (h = Math.min(W, H) / 2; h > 20; h -= 2) {
+      w = Math.min(h * aspect, W / 2);
+      const rx = W / 2 - w / 2 - 3, ry = H / 2 - h / 2 - 3;
+      pos = ring.map((_, i) => {
+        const a = -Math.PI / 2 + i * 2 * Math.PI / n; // start na godzinie 12, zgodnie z zegarem
+        return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
+      });
+      const boxes = pos.map(([x, y]) => [x, y, w, h]);
+      boxes.push([cx, cy, w * centerScale, h * centerScale]);
+      let ok = true;
+      for (let i = 0; i < boxes.length && ok; i++)
+        for (let j = i + 1; j < boxes.length && ok; j++) {
+          const [x1, y1, w1, h1] = boxes[i], [x2, y2, w2, h2] = boxes[j];
+          if (Math.abs(x1 - x2) < (w1 + w2) / 2 + gap && Math.abs(y1 - y2) < (h1 + h2) / 2 + gap) ok = false;
+        }
+      if (ok) break;
+    }
+
+    const place = (x, y, bw, bh) =>
+      `left:${x - bw / 2}px;top:${y - bh / 2}px;width:${bw}px;height:${bh}px;`;
+    const longest = s => Math.max(...s.split(' ').map(x => x.length));
+
+    let html = ring.map((it, i) => {
+      const [x, y] = pos[i];
+      let fs, sub = '';
+      if (it.cls === 'letter') fs = h * 0.55;
+      else if (it.cls === 'group') {
+        fs = Math.min(h * 0.3, w * 0.8 / (it.label.length * 0.7));
+        if (it.sub) sub = `<span class="sub" style="font-size:${Math.min(h * 0.13, w * 0.8 / (it.sub.length * 0.7))}px">${it.sub}</span>`;
+      } else fs = Math.min(h * 0.25, w * 0.85 / (longest(it.label) * 0.72));
+      const bg = it.color ? `background:${it.color};` : '';
+      return `<button class="key ${it.cls}" ${it.attrs} style="${place(x, y, w, h)}${bg}font-size:${fs}px">${it.label}${sub}</button>`;
+    }).join('');
+
+    const cw = w * centerScale, ch = h * centerScale;
+    html += center
+      ? `<button class="key ${center.cls}" ${center.attrs} style="${place(cx, cy, cw, ch)}font-size:${Math.min(ch * 0.28, cw * 0.85 / (6 * 0.72))}px">${center.label}</button>`
+      : `<div class="hub" style="${place(cx, cy, ch, ch)}"></div>`;
+    kb.innerHTML = html;
+  }
+
+  new ResizeObserver(() => { if (S.mode === 'circle') renderCircle(); }).observe(kb);
+
   function renderKeyboard() {
+    kb.classList.toggle('circle', S.mode === 'circle');
+    if (S.mode === 'circle') return renderCircle();
     const rows = keyRows();
     kb.style.setProperty('--cols', Math.max(...rows.map(r => r.length)));
     kb.style.setProperty('--rows', rows.length);
@@ -418,7 +515,7 @@
   }
 
   function closeGroup() {
-    if (S.mode === 'groups' && openGroup !== null) { openGroup = null; renderKeyboard(); }
+    if ((S.mode === 'groups' || S.mode === 'circle') && openGroup !== null) { openGroup = null; renderKeyboard(); }
   }
 
   function renderPhrases() {
@@ -438,7 +535,7 @@
 
   function applySettings() {
     document.body.classList.toggle('show-caregiver', S.caregiver);
-    document.body.classList.toggle('mode-groups', S.mode === 'groups');
+    document.body.classList.toggle('mode-groups', S.mode === 'groups' || S.mode === 'circle');
     openGroup = null;
     dlg.querySelectorAll('.seg').forEach(seg => {
       seg.querySelectorAll('button').forEach(b =>
