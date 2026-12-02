@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1e3a8a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Komunikator">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Komunikator</title>
+<style>
+  :root {
+    --bg: #e2e8f0;
+    --ink: #0f172a;
+    --key: #ffffff;
+    --line: #64748b;
+    --accent: #1d4ed8;
+    --gap: clamp(4px, 1vmin, 10px);
+    --radius: clamp(8px, 1.6vmin, 16px);
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+
+  #app {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    padding: var(--gap);
+    padding-top: max(var(--gap), env(safe-area-inset-top));
+    padding-bottom: max(var(--gap), env(safe-area-inset-bottom));
+    padding-left: max(var(--gap), env(safe-area-inset-left));
+    padding-right: max(var(--gap), env(safe-area-inset-right));
+  }
+
+  /* ---------- Pole tekstowe ---------- */
+  .display {
+    position: relative;
+    flex: 0 0 auto;
+    height: 17vh;
+    min-height: 70px;
+    background: #fff;
+    border: 3px solid var(--ink);
+    border-radius: var(--radius);
+    padding: 0.15em 2.2em 0.15em 0.4em;
+    font-size: clamp(28px, 6.5vmin, 80px);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+    display: flex;
+    align-items: center;
+  }
+  .display .text {
+    width: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .display .text::after {
+    content: "";
+    display: inline-block;
+    width: 0.08em;
+    height: 0.9em;
+    margin-left: 0.04em;
+    vertical-align: -0.1em;
+    background: var(--accent);
+    animation: blink 1s steps(1) infinite;
+  }
+  .display.empty .text::before {
+    content: "Dotykaj liter…";
+    color: #94a3b8;
+    font-weight: 500;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Widok dla opiekuna: ten sam tekst obrócony o 180° */
+  .display.caregiver {
+    display: none;
+    height: 12vh;
+    transform: rotate(180deg);
+    background: #fef9c3;
+    font-size: clamp(22px, 5vmin, 60px);
+    padding: 0.15em 0.4em;
+  }
+  .display.caregiver .text::after { display: none; }
+  .display.caregiver.empty .text::before { content: "…"; }
+  body.show-caregiver .display.caregiver { display: flex; }
+
+  .gear {
+    position: absolute;
+    top: 50%;
+    right: 0.25em;
+    transform: translateY(-50%);
+    width: clamp(36px, 6vmin, 56px);
+    height: clamp(36px, 6vmin, 56px);
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: clamp(22px, 4vmin, 34px);
+    line-height: 1;
+    padding: 0;
+  }
+
+  /* ---------- Szybkie zwroty ---------- */
+  .phrases {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(clamp(90px, 16vmin, 170px), 1fr));
+    gap: var(--gap);
+  }
+  @media (orientation: portrait) {
+    .phrases { grid-template-columns: repeat(4, 1fr); }
+  }
+  .phrase {
+    min-height: clamp(48px, 8vh, 90px);
+    border: 2px solid #b45309;
+    border-radius: var(--radius);
+    background: #fde68a;
+    font-size: clamp(16px, 3vmin, 30px);
+    font-weight: 700;
+    padding: 0.2em;
+  }
+  .phrase.yes { background: #86efac; border-color: #15803d; }
+  .phrase.no  { background: #fca5a5; border-color: #b91c1c; }
+
+  /* ---------- Klawiatura ---------- */
+  .kb {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+  .row {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    gap: var(--gap);
+  }
+  .key {
+    flex: 0 0 calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols));
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--key);
+    box-shadow: 0 3px 0 var(--line);
+    font-weight: 700;
+    font-size: min(calc(55vw / var(--cols)), calc(30vh / var(--rows)), 72px);
+    padding: 0;
+  }
+
+  /* ---------- Dolny pasek ---------- */
+  .actions {
+    flex: 0 0 auto;
+    height: 12vh;
+    min-height: 56px;
+    display: grid;
+    grid-template-columns: 3fr 1.6fr 1.6fr 2fr;
+    gap: var(--gap);
+  }
+  .actions button {
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    background: #f8fafc;
+    font-weight: 700;
+    font-size: clamp(16px, 3.2vmin, 34px);
+    padding: 0.1em;
+  }
+  .actions .speak { background: var(--accent); border-color: #1e3a8a; color: #fff; }
+  .actions .clear { background: #fee2e2; border-color: #b91c1c; }
+
+  /* Krótki błysk po dotknięciu */
+  .hit { filter: brightness(0.75); transform: translateY(2px); }
+
+  /* ---------- Baner aktualizacji ---------- */
+  .update {
+    display: none;
+    position: fixed;
+    left: 50%;
+    bottom: 14vh;
+    transform: translateX(-50%);
+    z-index: 10;
+    padding: 0.8em 1.2em;
+    border: none;
+    border-radius: 999px;
+    background: var(--ink);
+    color: #fff;
+    font-size: clamp(16px, 2.8vmin, 26px);
+    font-weight: 600;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+  }
+  .update.visible { display: block; }
+
+  /* ---------- Ustawienia ---------- */
+  dialog {
+    width: min(640px, 94vw);
+    max-height: 92vh;
+    border: none;
+    border-radius: 18px;
+    padding: 1.2em 1.4em;
+    font-size: clamp(16px, 2.6vmin, 22px);
+    color: var(--ink);
+  }
+  dialog::backdrop { background: rgb(15 23 42 / 0.55); }
+  dialog h2 { margin: 0 0 0.6em; }
+  .opt { margin-bottom: 1.1em; }
+  .opt > span { display: block; font-weight: 600; margin-bottom: 0.4em; }
+  .opt small { display: block; font-weight: 400; color: #475569; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg button {
+    flex: 1 1 0;
+    min-height: 48px;
+    border: 2px solid var(--line);
+    border-radius: 10px;
+    background: #f8fafc;
+    font-weight: 600;
+  }
+  .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .done {
+    width: 100%;
+    min-height: 56px;
+    border: none;
+    border-radius: 12px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 700;
+    margin-top: 0.4em;
+  }
+  .ver { text-align: center; color: #64748b; font-size: 0.8em; margin: 0.8em 0 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="display caregiver empty" aria-hidden="true"><div class="text" id="out2"></div></div>
+
+  <div class="display empty" id="display">
+    <div class="text" id="out" aria-live="polite"></div>
+    <button class="gear" data-act="settings" aria-label="Ustawienia">⚙</button>
+  </div>
+
+  <div class="phrases" id="phrases"></div>
+
+  <div class="kb" id="kb"></div>
+
+  <div class="actions">
+    <button data-act="space">SPACJA</button>
+    <button data-act="undo">⌫ COFNIJ</button>
+    <button data-act="clear" class="clear">WYCZYŚĆ</button>
+    <button data-act="speak" class="speak">🔊 MÓW</button>
+  </div>
+</div>
+
+<button class="update" id="update">Dostępna nowa wersja – dotknij, aby odświeżyć</button>
+
+<dialog id="settings">
+  <h2>Ustawienia</h2>
+  <div class="opt">
+    <span>Układ klawiatury</span>
+    <div class="seg" data-set="layout">
+      <button data-v="abc">ABC (alfabetycznie)</button>
+      <button data-v="qwerty">QWERTY</button>
+    </div>
+  </div>
+  <div class="opt">
+    <span>Blokada ponownego dotknięcia
+      <small>Ignoruje kolejne dotknięcia przez chwilę. Chroni przed przypadkowym podwójnym wciśnięciem.</small></span>
+    <div class="seg" data-set="delay">
+      <button data-v="0">brak</button>
+      <button data-v="400">0,4 s</button>
+      <button data-v="800">0,8 s</button>
+      <button data-v="1500">1,5 s</button>
+    </div>
+  </div>
+  <div class="opt">
+    <span>Czytaj na głos każdą literę</span>
+    <div class="seg" data-set="speakLetters">
+      <button data-v="false">nie</button>
+      <button data-v="true">tak</button>
+    </div>
+  </div>
+  <div class="opt">
+    <span>Odwrócony tekst dla opiekuna
+      <small>Dodatkowy pasek u góry, czytelny dla osoby siedzącej naprzeciwko.</small></span>
+    <div class="seg" data-set="caregiver">
+      <button data-v="false">nie</button>
+      <button data-v="true">tak</button>
+    </div>
+  </div>
+  <button class="done" id="done">Gotowe</button>
+  <p class="ver">Wersja <span id="ver"></span></p>
+</dialog>
+
+<script>
+  // Przy każdym wydaniu zmień numer tutaj ORAZ w version.json
+  const APP_VERSION = '1.0.0';
+
+  const ABC = 'AĄBCĆDEĘFGHIJKLŁMNŃOÓPRSŚTUWYZŹŻ'.split('');
+  const QWERTY = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM', 'ĄĆĘŁŃÓŚŹŻ'].map(r => r.split(''));
+  const PHRASES = [
+    { t: 'TAK', c: 'yes' },
+    { t: 'NIE', c: 'no' },
+    { t: 'BOLI' },
+    { t: 'PIĆ' },
+    { t: 'TOALETA' },
+    { t: 'ZIMNO' },
+    { t: 'GORĄCO' },
+    { t: 'ZMIEŃ POZYCJĘ' },
+  ];
+  const DEFAULTS = { layout: 'abc', delay: 400, speakLetters: false, caregiver: false };
+
+  const $ = id => document.getElementById(id);
+  const out = $('out'), out2 = $('out2'), kb = $('kb'), dlg = $('settings');
+
+  let S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('settings') || '{}') };
+  let text = localStorage.getItem('text') || '';
+  const undoStack = [];
+
+  // ---------- Rysowanie ----------
+  function keyRows() {
+    if (S.layout === 'qwerty') return QWERTY;
+    const cols = innerWidth > innerHeight ? 8 : 6;
+    const rows = [];
+    for (let i = 0; i < ABC.length; i += cols) rows.push(ABC.slice(i, i + cols));
+    return rows;
+  }
+
+  function renderKeyboard() {
+    const rows = keyRows();
+    kb.style.setProperty('--cols', Math.max(...rows.map(r => r.length)));
+    kb.style.setProperty('--rows', rows.length);
+    kb.innerHTML = rows.map(r =>
+      '<div class="row">' +
+      r.map(k => `<button class="key" data-act="key" data-k="${k}">${k}</button>`).join('') +
+      '</div>'
+    ).join('');
+  }
+
+  function renderPhrases() {
+    $('phrases').innerHTML = PHRASES.map(p =>
+      `<button class="phrase ${p.c || ''}" data-act="phrase" data-t="${p.t}">${p.t}</button>`
+    ).join('');
+  }
+
+  function renderText() {
+    out.textContent = text;
+    out2.textContent = text;
+    document.querySelectorAll('.display').forEach(d => d.classList.toggle('empty', !text));
+    out.scrollTop = out.scrollHeight;
+    out2.scrollTop = out2.scrollHeight;
+    localStorage.setItem('text', text);
+  }
+
+  function applySettings() {
+    document.body.classList.toggle('show-caregiver', S.caregiver);
+    dlg.querySelectorAll('.seg').forEach(seg => {
+      seg.querySelectorAll('button').forEach(b =>
+        b.classList.toggle('on', String(S[seg.dataset.set]) === b.dataset.v));
+    });
+    renderKeyboard();
+  }
+
+  // ---------- Mowa ----------
+  let voice = null;
+  function pickVoice() {
+    if (!('speechSynthesis' in window)) return;
+    voice = speechSynthesis.getVoices().find(v => (v.lang || '').toLowerCase().startsWith('pl')) || null;
+  }
+  if ('speechSynthesis' in window) {
+    pickVoice();
+    speechSynthesis.onvoiceschanged = pickVoice;
+  }
+
+  function speak(t) {
+    if (!('speechSynthesis' in window) || !t.trim()) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t.toLowerCase());
+    u.lang = 'pl-PL';
+    if (voice) u.voice = voice;
+    u.rate = 0.9;
+    speechSynthesis.speak(u);
+  }
+
+  // ---------- Akcje ----------
+  function change(t) {
+    undoStack.push(text);
+    if (undoStack.length > 300) undoStack.shift();
+    text = t;
+    renderText();
+  }
+
+  const actions = {
+    key(el) {
+      change(text + el.dataset.k);
+      if (S.speakLetters) speak(el.dataset.k);
+    },
+    space() { if (text) change(text + ' '); },
+    undo() {
+      if (undoStack.length) { text = undoStack.pop(); renderText(); }
+      else if (text) { text = text.slice(0, -1); renderText(); }
+    },
+    clear() { if (text) change(''); },
+    speak() { speak(text); },
+    phrase(el) { change(el.dataset.t); speak(el.dataset.t); },
+    settings() { dlg.showModal(); },
+  };
+
+  let lastTap = 0;
+  $('app').addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const now = performance.now();
+    if (now - lastTap < S.delay) return;
+    lastTap = now;
+
+    el.classList.add('hit');
+    setTimeout(() => el.classList.remove('hit'), 140);
+    if (navigator.vibrate) navigator.vibrate(25);
+    keepAwake();
+
+    actions[el.dataset.act](el);
+  });
+
+  // ---------- Ustawienia ----------
+  dlg.addEventListener('click', e => {
+    const b = e.target.closest('.seg button');
+    if (!b) return;
+    const key = b.closest('.seg').dataset.set;
+    const v = b.dataset.v;
+    S[key] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : Number(v);
+    localStorage.setItem('settings', JSON.stringify(S));
+    applySettings();
+  });
+  $('done').addEventListener('click', () => dlg.close());
+  $('ver').textContent = APP_VERSION;
+
+  // ---------- Ekran zawsze włączony ----------
+  let wakeLock = null;
+  async function keepAwake() {
+    if (wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (_) { /* brak wsparcia lub brak zgody */ }
+  }
+
+  // ---------- Sprawdzanie nowej wersji ----------
+  async function checkVersion() {
+    try {
+      const r = await fetch('version.json', { cache: 'no-store' });
+      const { version } = await r.json();
+      if (version && version !== APP_VERSION) $('update').classList.add('visible');
+    } catch (_) { /* offline – nic nie robimy */ }
+  }
+  $('update').addEventListener('click', () => location.reload());
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { keepAwake(); checkVersion(); }
+  });
+  setInterval(checkVersion, 15 * 60 * 1000);
+
+  // ---------- Blokady gestów ----------
+  document.addEventListener('contextmenu', e => e.preventDefault());
+  document.addEventListener('gesturestart', e => e.preventDefault());
+
+  let lastOrientation = innerWidth > innerHeight;
+  addEventListener('resize', () => {
+    const o = innerWidth > innerHeight;
+    if (o !== lastOrientation) { lastOrientation = o; renderKeyboard(); }
+  });
+
+  // ---------- Start ----------
+  renderPhrases();
+  applySettings();
+  renderText();
+  keepAwake();
+  checkVersion();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>
